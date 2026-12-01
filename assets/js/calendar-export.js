@@ -75,7 +75,9 @@
         const col=columns.indexOf(dayWeekday(day));
         if(col<0)continue;
         const pos=snapshot.offset+day.day-1,x=columnX(col),cy=top+Math.floor(pos/7)*(cellH+gap);
-        ctx.fillStyle=day.closed?colors.closed:day.periods.some(p=>p.kind==='mondstube')?colors.evening:colors.cafe;
+        const baseline=config.weeklyHours?.[dayWeekday(day)] || [];
+        const removedEvening=baseline.some(p=>p.kind==='mondstube') && !day.periods.some(p=>p.kind==='mondstube');
+        ctx.fillStyle=day.closed?colors.closed:baseline.some(p=>p.kind==='mondstube') || day.periods.some(p=>p.kind==='mondstube')?colors.evening:colors.cafe;
         ctx.fillRect(x,cy,cellW,cellH);ctx.strokeStyle=colors.line;ctx.strokeRect(x,cy,cellW,cellH);
         ctx.font='bold 32px sans-serif';ctx.fillStyle=colors.ink;ctx.fillText(String(day.day),x+cellW-12-ctx.measureText(String(day.day)).width,cy+6);
         const events=day.periods.filter(p=>p.event);
@@ -85,8 +87,19 @@
         }
         else if(day.exception || events.length){
           const available=cellW-16;
-          const weekday=new Date(day.key+'T12:00:00Z').getUTCDay();
-          const baseline=config.weeklyHours?.[weekday] || [];
+          const eveningNote=removedEvening && events.filter(p=>p.event.type==='other' && baseline.some(b=>samePeriod(p,b)))
+            .map(p=>p.event.description?.trim()).find(Boolean);
+          if(eveningNote){
+            // Keep the approved bilingual note; do not attach the daytime period's time to it.
+            const noteLines=eveningNote.split(/\r?\n/).filter(line=>line.trim());
+            // Existing Cockpit notes store DE and EN on two consecutive lines.
+            const note=noteLines.length===2?noteLines[de?0:1]:eveningNote;
+            let size=20, wrapped;
+            for(;size>=12;size--){wrapped=lines(note,available,`${size}px sans-serif`);if(wrapped.length*(size+2)<=cellH-42)break;}
+            if(size>=12)wrapped.forEach((label,i)=>text(label,x+8,cy+cellH-4-(size+2)*(wrapped.length-i),`${size}px sans-serif`));
+            else [de?'Info':'Change','Details'].forEach((label,i)=>text(label,x+8,cy+cellH-4-28*(2-i),'bold 28px sans-serif'));
+            continue;
+          }
           // Do not repeat unchanged daytime hours already printed in the header.
           const changed=day.periods.filter(p=>p.event || !baseline.some(b=>b.kind===p.kind && b.start===p.start && b.end===p.end));
           let labels=changed.flatMap(p=>p.event?.type==='dnd'?['DND']:[p.event?'Event':p.kind==='mondstube'?'Mondstube':'Café',range(p)]);
@@ -111,7 +124,7 @@
       legend.forEach(([color,label])=>{ctx.fillStyle=color;ctx.fillRect(lx,fy+4,22,22);text(label,lx+30,fy,label==='Zu'?'30px Georgia':'26px sans-serif');ctx.font='26px sans-serif';lx+=ctx.measureText(label).width+80;});
       if(square)hintLines.forEach((line,i)=>text(line,48,fy+38+i*32,'28px sans-serif'));
       if(!square){
-        fy+=16;
+        fy+=legend.length?48:16;
         for(const item of config.weeklyActivities || []){
           const wrapped=lines(item[language],984,'bold 30px sans-serif');
           for(const line of wrapped){text(line,48,fy,'bold 30px sans-serif');fy+=40;}
